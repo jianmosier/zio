@@ -7,7 +7,8 @@ import org.openjdk.jmh.annotations.{Scope => JScope, _}
 import zio._
 import zio.BenchmarkUtil._
 
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.{CountDownLatch, Executors, TimeUnit}
 
 @State(JScope.Thread)
 @BenchmarkMode(Array(Mode.Throughput))
@@ -42,6 +43,12 @@ class ZSchedulerBenchmarks {
   val catsRuntime: IORuntime        = IORuntime.global
   val fixedThreadPool: zio.Executor = fixedThreadPoolExecutor()
   val zScheduler: zio.Executor      = zio.Executor.makeDefault()
+
+  @Param(Array("8", "32"))
+  var externalSubmitters: Int = _
+
+  @Param(Array("8192"))
+  var externalSubmitTasks: Int = _
 
   @Benchmark
   def catsRuntimeChainedFork(): Int =
@@ -90,6 +97,14 @@ class ZSchedulerBenchmarks {
   @Benchmark
   def zioSchedulerYieldMany(): Int =
     zioYieldMany(zScheduler)
+
+  @Benchmark
+  def zioFixedThreadPoolExternalSubmitBurst(): Int =
+    zioExternalSubmitBurst(fixedThreadPool)
+
+  @Benchmark
+  def zioSchedulerExternalSubmitBurst(): Int =
+    zioExternalSubmitBurst(zScheduler)
 
   def catsChainedFork(runtime: IORuntime): Int = {
 
@@ -215,5 +230,38 @@ class ZSchedulerBenchmarks {
     } yield 0
 
     unsafeRun(io.onExecutor(executor))
+  }
+
+  def zioExternalSubmitBurst(executor: zio.Executor): Int = {
+    val submitted = new AtomicInteger(0)
+    val completed = new CountDownLatch(externalSubmitTasks)
+    val submitterPool =
+      Executors.newFixedThreadPool(externalSubmitters, new NamedThreadFactory("zio-external-submit", true))
+
+    try {
+      var i = 0
+      while (i < externalSubmitters) {
+        submitterPool.execute(new Runnable {
+          def run(): Unit = {
+            var task = submitted.getAndIncrement()
+            while (task < externalSubmitTasks) {
+              Unsafe.unsafe { implicit unsafe =>
+                executor.submit(new Runnable {
+                  def run(): Unit =
+                    completed.countDown()
+                })
+              }
+              task = submitted.getAndIncrement()
+            }
+          }
+        })
+        i += 1
+      }
+
+      completed.await()
+      0
+    } finally {
+      submitterPool.shutdownNow()
+    }
   }
 }
