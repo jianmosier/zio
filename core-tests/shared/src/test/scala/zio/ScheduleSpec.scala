@@ -459,6 +459,24 @@ object ScheduleSpec extends ZIOBaseSpec {
           equalTo(List(expected))
         }
       },
+      test("skip current month when it does not contain the requested day") {
+        def toOffsetDateTime[T](in: (List[(OffsetDateTime, T)], Option[T])): List[OffsetDateTime] =
+          in._1.map(t => t._1.withNano(0))
+
+        val originOffset = OffsetDateTime
+          .now()
+          .withYear(2021)
+          .withMonth(2)
+          .withDayOfMonth(1)
+          .truncatedTo(ChronoUnit.DAYS)
+
+        val input = List(originOffset).map((_, ()))
+
+        assertZIO(runManually(Schedule.dayOfMonth(30), input).map(toOffsetDateTime)) {
+          val expected = originOffset.withMonth(3).withDayOfMonth(30)
+          equalTo(List(expected))
+        }
+      },
       test("throw IllegalArgumentException on invalid `day` argument of `dayOfMonth`") {
         val input = List(OffsetDateTime.now())
         for {

@@ -1884,13 +1884,17 @@ object Schedule {
 
   private def nextDayOfMonth(now: OffsetDateTime, day: Int, initial: Boolean): OffsetDateTime =
     if (now.getDayOfMonth == day && initial) now
-    else if (now.getDayOfMonth < day) now.`with`(DAY_OF_MONTH, day.toLong)
+    else if (now.getDayOfMonth < day && hasDayOfMonth(now, day)) now.`with`(DAY_OF_MONTH, day.toLong)
     else findNextMonth(now, day, 1)
 
-  private def findNextMonth(now: OffsetDateTime, day: Int, months: Int): OffsetDateTime =
-    if (now.`with`(DAY_OF_MONTH, day.toLong).plusMonths(months.toLong).getDayOfMonth == day)
-      now.`with`(DAY_OF_MONTH, day.toLong).plusMonths(months.toLong)
+  private def findNextMonth(now: OffsetDateTime, day: Int, months: Int): OffsetDateTime = {
+    val nextMonth = now.plusMonths(months.toLong)
+    if (hasDayOfMonth(nextMonth, day)) nextMonth.`with`(DAY_OF_MONTH, day.toLong)
     else findNextMonth(now, day, months + 1)
+  }
+
+  private def hasDayOfMonth(now: OffsetDateTime, day: Int): Boolean =
+    now.toLocalDate.lengthOfMonth >= day
 
   private def nextHour(now: OffsetDateTime, hour: Int, initial: Boolean): OffsetDateTime =
     if (now.getHour == hour && initial) now
