@@ -250,6 +250,19 @@ object TMapSpec extends ZIOBaseSpec {
           assertZIO(tx.commit)(equalTo((true, false, true)))
         }
       ),
+      test("takeFirst preserves later entries in the same bucket") {
+        val tx =
+          for {
+            tmap <- TMap.make(CollidingKey("a") -> 1, CollidingKey("b") -> 2, CollidingKey("c") -> 3)
+            taken <- tmap.takeFirst {
+                       case (_, 2) => 2
+                     }
+            remaining <- tmap.toList
+            size      <- tmap.size
+          } yield (taken, remaining.map { case (key, value) => key.name -> value }.sortBy(_._1), size)
+
+        assertZIO(tx.commit)(equalTo((2, List("a" -> 1, "c" -> 3), 2)))
+      },
       test("transform") {
         val tx =
           for {
@@ -475,5 +488,9 @@ object TMapSpec extends ZIOBaseSpec {
       }
 
     override def toString: String = s"HashContainer($i)"
+  }
+
+  private final case class CollidingKey(name: String) {
+    override def hashCode(): Int = 0
   }
 }
